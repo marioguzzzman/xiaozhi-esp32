@@ -161,6 +161,50 @@ and the labels are rough thresholds that still need calibrating on real voices.
 prints the report for synthetic voices with known pitch and pace. The code is
 in `voice_report.h`.
 
+#### How the voice report measures
+
+All of it runs on the chip in integer or simple float math, on the raw 16-bit
+audio at 24 kHz, separately for the microphone and the speaker.
+
+- **Frames.** The audio is cut into 100 ms frames. A frame quieter than
+  -50 dBFS counts as silence and is not stored; pauses are the time gaps
+  between stored frames. Each stored frame keeps 8 bytes (time, pitch,
+  loudness, two band shares, syllable count); 160 frames per side.
+- **Loudness.** RMS (root mean square) of the frame in dBFS (decibels below
+  digital full scale). Per turn: the median, and the spread between the 10th
+  and 90th percentile. Labels: under 6 dB "steady", under 14 dB "some
+  dynamics", otherwise "very dynamic".
+- **Pitch (fundamental frequency, F0).** Time-domain autocorrelation: the audio
+  is decimated to about 6 kHz by averaging groups of 4 samples, then the last
+  256 samples (about 43 ms) are compared with delayed copies of themselves
+  for delays matching 70-400 Hz, using normalized autocorrelation. If the best
+  match is below 0.55 the frame is "unvoiced" (breath, hiss, noise). Otherwise
+  the first peak within 85% of the best is taken (avoids octave errors) and
+  refined by parabolic interpolation. Per turn: median, 10th-90th percentile
+  range in semitones (12 x log2 of the ratio), and the trend as the median of
+  the last third of voiced frames against the first third. Labels: range under
+  3 semitones "monotone", under 7 "normal melody", otherwise "very
+  expressive"; trend over +1.5 semitones "rising", under -1.5 "falling".
+- **Tone balance.** The same crossover filters as the waves: cascaded one-pole
+  low-pass filters (12 dB/octave) at 400 Hz and 2 kHz split the signal into
+  low, mid and high bands. Their energies are weighted +0 / +6 / +14 dB
+  (a fixed pre-emphasis, since voices have less energy up high) and shown as
+  shares. Labels: low over 50% "warm, dark", high over 35% "bright, airy or
+  hissy", otherwise "balanced". This is a coarse spectral-tilt measure, close
+  in spirit to a spectral centroid.
+- **Pace.** Onset detection: every 10 ms a fast loudness envelope is compared
+  with a slow one (exponential smoothing, about 80 ms). A jump of more than
+  6 dB above the slow envelope counts as a syllable onset, re-armed when it
+  falls back. Syllables per second = onsets / turn length. Labels: under 3
+  "slow", under 5.5 "moderate", otherwise "fast".
+- **Turns.** Frames of one side separated by more than 1.5 s of silence start a
+  new turn; turns under 0.3 s of sound are dropped. Gaps of 0.3 s or more
+  inside a turn are counted as pauses.
+
+Test on synthetic voices (`make report-test`): a rise from 130 to 180 Hz read
+as +5.3 semitones (true +5.6), a fall from 226 to 182 Hz as -3.4 (true -3.8).
+The thresholds are common rules of thumb, not calibrated on your voice yet.
+
 The assistant's personality lives on xiaozhi.me, not here; its versions are
 archived in [`persona/`](../../../../persona/README.md).
 
