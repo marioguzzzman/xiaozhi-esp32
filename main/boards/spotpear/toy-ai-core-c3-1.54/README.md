@@ -107,6 +107,40 @@ syllables, pauses, consonant hiss and pitch moving up or down, not single
 harmonics. A 256-point fixed-point FFT runs on each audio block only while this
 mode is on.
 
+#### How to read it
+
+Think of it as sheet music drawn by the sound itself: time runs left to right,
+and higher on the screen means a higher-pitched part of the sound.
+
+The 24 rows are spaced like piano keys (each row is about 16% higher in
+frequency than the one below), so the screen splits roughly like this:
+
+| Part of the screen | Frequencies | What shows there |
+|--------------------|-------------|------------------|
+| Bottom 5 rows | 200–400 Hz | The voice's own pitch and body. A deep voice lives low here; a higher voice reaches the top of this zone |
+| Middle (rows 6–15) | 400 Hz–2 kHz | Vowels. Each vowel has its own pattern of bright bands (formants): "a" sits lower, "i" and "e" spread higher |
+| Top third (rows 16–24) | 2–7.5 kHz | Consonants and breath: "s", "sh", "f", "t" and airy voices |
+
+What to look for:
+
+- **Syllables** are bright vertical blocks; the dark columns between them are
+  pauses. Short gaps are breaths between words, long ones are the end of a phrase.
+- **Intonation** shows as the bright bands drifting up or down across a
+  syllable. A question usually rises at the end; a statement falls.
+- **Hiss** ("s", "sh") is a patch at the top with little underneath, because
+  there is no voiced tone in it.
+- **Loudness** is brightness: foam is loud, deep blue is quiet. Whispering
+  shows mostly in the top rows and the middle, with little at the bottom.
+- **Voice character**: a "warm" or "dark" voice keeps most of its energy in the
+  bottom and middle; a "bright" or "thin" voice has more in the upper middle and
+  top. The assistant's synthetic voice tends to look more regular than yours,
+  with evenly spaced syllables and smooth pitch.
+- **Who spoke**: the strip underneath is dotted while you talk and solid while
+  the assistant talks.
+
+The resolution is too coarse to see individual harmonics or name a musical
+note, so read it for shape and rhythm, not exact pitch.
+
 ### Switching modes by voice
 
 The board adds a device tool, `self.screen.set_visual_mode` (`waves` or
