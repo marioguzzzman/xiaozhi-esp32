@@ -59,10 +59,10 @@ The emoji area is replaced by animations in the lospec
 | Color     | Hex       | Used for                         |
 |-----------|-----------|----------------------------------|
 | Ink       | `#050505` | background (also behind the status text and subtitles) |
-| Deep blue | `#050555` | listening baseline               |
-| Teal      | `#055555` | quiet bars, back wave, outer rings |
-| Water     | `#55a5a5` | middle wave, ripple source       |
-| Foam      | `#a5f5f5` | text, loud bars, front wave, new rings |
+| Deep blue | `#050555` | (unused for now)                 |
+| Teal      | `#055555` | low band wave, outer rings       |
+| Water     | `#55a5a5` | mid band wave, ripple source     |
+| Foam      | `#a5f5f5` | text, high band wave, new rings  |
 
 | Listening | Speaking | Idle |
 |:---------:|:--------:|:----:|
@@ -70,10 +70,25 @@ The emoji area is replaced by animations in the lospec
 
 | Device state | Animation |
 |--------------|-----------|
-| Listening    | 17 mirrored bars. The newest microphone level is in the middle and older levels travel outward, so each word ripples across the screen. Loud bars get bright caps. |
-| Speaking     | Three sine waves of different lengths and speeds, tapered at the edges. Their height follows the voice being played. |
+| Listening    | Your voice from the microphone: three **dotted** waves, one per frequency band, flowing right to left. |
+| Speaking     | The machine's voice: the same three bands as **solid** waves, flowing left to right. |
 | Idle         | Ripples seen from above: a ring is born at the center every second, spreads to the edge of the screen and fades from foam to teal, while the center point pulses. |
 | Anything else (Wi-Fi setup, connecting, activating, upgrading) | The stock emoji screen. |
+
+Both voices use the same bands and colors, so you can compare them:
+
+| Wave  | Color | Band          | What it shows in a voice |
+|-------|-------|---------------|--------------------------|
+| Thick, long, slow | Teal  | below ~400 Hz | the fundamental: pitch and body of the voice (strong on vowels and deep voices) |
+| Middle            | Water | ~400-2000 Hz  | vowels and formants (changes between "a", "e", "o"...) |
+| Thin, short, fast | Foam  | above ~2000 Hz | consonants and breath ("s", "t", "f", "sh") |
+
+Each wave's height is the loudness of its band in the last ~60 ms audio block
+(-60 dB = flat, 0 dB = full height). Heights rise within a frame or two and fall in
+about a quarter of a second; when blocks stop arriving for 120 ms the waves settle flat, so
+pauses read clearly. The motion speeds up a little with loudness. Pitch itself
+(the exact note) is not measured; it shows only indirectly as energy moving
+between the low and mid bands.
 
 The status text at the top and the subtitles at the bottom sit directly on the
 dark background, with no bar behind them. The animation pauses when the
@@ -86,14 +101,19 @@ of the screen. On the device the animations move at about 25 fps.
 How it works:
 
 - `audio_level.h`: `LevelMeterEs8311AudioCodec` wraps the ES8311 codec and
-  measures the loudness (RMS, -60 to 0 dBFS mapped to 0..1) of every block of
-  microphone input and speaker output.
+  splits every block of microphone input and speaker output into the three
+  bands with integer crossover filters (two one-pole low-passes at 400 Hz and
+  2 kHz, 12 dB/octave), then measures each band's RMS level. The C3 has no FPU,
+  so it is all fixed point; it costs about 1% of the CPU for both streams. Mid
+  and high get +6 and +14 dB so the three bands move in a similar range.
 - `wave_renderer.cc`: the drawing itself, plain LVGL with no ESP-IDF code, so it
   also builds on a computer for the screenshots. Lines, rounded rectangles and
   ring borders only; nothing is buffered, so it fits the C3's RAM without PSRAM.
 - `wave_lcd_display.cc`: `WaveLcdDisplay` extends `SpiLcdDisplay`. An LVGL
-  timer runs at 25 fps, reads the device state and the two levels, smooths them
-  (fast attack, slow release) and redraws only the part of the screen that moves.
+  timer runs at 25 fps, reads the device state and the band levels of the
+  stream that matters (mic while listening, speaker while speaking), holds them
+  between audio blocks, smooths them, computes the wave points once per frame
+  and redraws only the part of the screen that moves.
 - All of it lives in this board folder. No core firmware file is changed.
 
 ## Set up ESP-IDF 6 (WSL Ubuntu)
@@ -220,14 +240,16 @@ Spotpear also publishes their factory images on the wiki
 | What                     | Where |
 |--------------------------|-------|
 | Palette                  | `Ink()`, `Deep()`, `Teal()`, `Water()`, `Foam()` in `wave_renderer.h` |
-| Number of bars           | `kBars` in `wave_renderer.h` |
-| Bar look                 | `DrawListening()` in `wave_renderer.cc` |
-| Wave shapes              | the `waves[]` table in `DrawSpeaking()` (cycles, speed, height, color, width) |
+| Band colors and widths   | `colors[]` and `widths[]` in `DrawBands()` |
+| Wave shapes              | `cycles[]`, `speeds[]`, `scale[]` in `Update()` (`wave_renderer.cc`) |
+| Dot spacing (listening)  | the `i += 2` loop in `DrawBands()` |
+| Band crossovers          | 400 Hz and 2000 Hz in `BandMeter` (`audio_level.h`) |
+| Band balance             | the 0 / +6 / +14 dB gains in `BandMeter::Process()` |
 | Ripple timing            | `kSpawnMs` (a new ring every N ms) and `kLifeMs` (how long a ring lives) in `DrawIdle()` |
 | Frame rate               | `kFrameMs` in `wave_lcd_display.cc` (40 ms = 25 fps) |
-| How fast bars travel out | `kHistoryMs` in `wave_lcd_display.cc` |
+| Silence detection        | `kMissedFramesForSilence` in `wave_lcd_display.cc` |
 | Responsiveness           | the attack/release values in `Tick()` (`Follow(...)`) |
-| Mic sensitivity          | the -60 dB floor in `audio_level.h` (`BlockLevel`) |
+| Sensitivity              | the -60 dB floor in `BandMeter::ToLevel()` |
 | Which states animate     | the `switch` in `Tick()` |
 | Text and bar backgrounds | `ApplyPalette()` in `wave_lcd_display.cc` |
 

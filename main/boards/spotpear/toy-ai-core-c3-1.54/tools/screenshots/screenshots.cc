@@ -224,19 +224,24 @@ int main(int argc, char** argv) {
 
     Screen s = BuildScreen();
 
-    // Listening: a word was just spoken; louder levels near the middle are the newest.
+    // Listening: your voice, a vowel with some consonant hiss (strong low and mid).
     g_state = {};
     g_state.mode = wave::Mode::kListening;
-    const float heard[wave::kHistory] = {0.78f, 0.92f, 0.66f, 0.84f, 0.52f, 0.61f, 0.34f, 0.22f, 0.12f};
-    memcpy(g_state.history, heard, sizeof(heard));
+    g_state.bands[0] = 0.80f;
+    g_state.bands[1] = 0.62f;
+    g_state.bands[2] = 0.35f;
     g_state.phase = 3.0f;
+    wave::Update(g_state, kH);
     Render(s, "Listening...", "Tell me a story about the sea", out + "/listening.png");
 
-    // Speaking: mid-sentence, fairly loud.
+    // Speaking: the machine's voice mid-sentence, on an "s" (more high band).
     g_state = {};
     g_state.mode = wave::Mode::kSpeaking;
-    g_state.speaker = 0.72f;
+    g_state.bands[0] = 0.55f;
+    g_state.bands[1] = 0.70f;
+    g_state.bands[2] = 0.60f;
     g_state.phase = 5.2f;
+    wave::Update(g_state, kH);
     Render(s, "Speaking...", "Once upon a time, a wave...", out + "/speaking.png");
 
     // Idle: ripples a few seconds in, clock in the status bar, no subtitle.

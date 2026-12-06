@@ -9,8 +9,8 @@
 
 namespace {
 
-constexpr uint32_t kFrameMs = 40;    // ~25 fps
-constexpr uint32_t kHistoryMs = 70;  // how fast listening bars scroll outward
+constexpr uint32_t kFrameMs = 40;                // ~25 fps
+constexpr uint32_t kMissedFramesForSilence = 3;  // no audio block for 120 ms = silence
 constexpr float kTwoPi = 6.2831853f;
 
 // Fast attack, slow release, so the picture follows syllables without flicker.
@@ -152,30 +152,36 @@ void WaveLcdDisplay::Tick() {
         return;
     }
 
-    float mic = audio_level::mic.load(std::memory_order_relaxed);
-    // Output blocks stop arriving when the voice stops, so consume the value
-    // and let the envelope fall back on its own.
-    float spk = audio_level::speaker.exchange(0.0f, std::memory_order_relaxed);
-    mic_env_ = Follow(mic_env_, mic, 0.6f, 0.15f);
-    state_.speaker = Follow(state_.speaker, spk, 0.7f, 0.12f);
+    // Listening shows the microphone, speaking shows the voice being played.
+    audio_level::Levels& src =
+        state_.mode == wave::Mode::kSpeaking ? audio_level::speaker : audio_level::mic;
+    uint32_t blocks = src.blocks.load(std::memory_order_relaxed);
+    if (blocks != last_blocks_) {
+        last_blocks_ = blocks;
+        missed_frames_ = 0;
+    } else if (missed_frames_ < kMissedFramesForSilence) {
+        missed_frames_++;
+    }
+    // Blocks come every ~60 ms and frames every 40 ms: hold the last block's
+    // levels between blocks, and only fall to silence when blocks really stop.
+    bool silent = missed_frames_ >= kMissedFramesForSilence;
+    float loudest = 0.0f;
+    for (int b = 0; b < wave::kBands; b++) {
+        float target = silent ? 0.0f : src.band[b].load(std::memory_order_relaxed);
+        state_.bands[b] = Follow(state_.bands[b], target, 0.65f, 0.3f);
+        loudest = state_.bands[b] > loudest ? state_.bands[b] : loudest;
+    }
 
     uint32_t now = lv_tick_get();
     state_.time_ms = lv_tick_diff(now, mode_started_ms_);
-    if (lv_tick_diff(now, last_push_ms_) >= kHistoryMs) {
-        last_push_ms_ = now;
-        for (int i = wave::kHistory - 1; i > 0; i--) {
-            state_.history[i] = state_.history[i - 1];
-        }
-        state_.history[0] = mic_env_;
-    }
-
-    state_.phase += state_.mode == wave::Mode::kSpeaking ? 0.22f + 0.25f * state_.speaker : 0.12f;
+    state_.phase += 0.12f + 0.2f * loudest;
     if (state_.phase > 1000.0f * kTwoPi) {
         state_.phase -= 1000.0f * kTwoPi;
     }
 
     lv_area_t area;
     lv_obj_get_coords(wave_obj_, &area);
+    wave::Update(state_, lv_area_get_height(&area));
     lv_area_t dirty = wave::DirtyArea(state_.mode, area);
     lv_obj_invalidate_area(wave_obj_, &dirty);
 }

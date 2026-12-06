@@ -7,8 +7,8 @@
 // SPI LCD display that replaces the emoji with voice animations in the lospec
 // "5yan" palette, with the status and subtitle text straight on the dark
 // background (no bar behind them):
-//   listening: mirrored bars that scroll outward, driven by the microphone level
-//   speaking:  three flowing sine waves, driven by the voice being played
+//   listening: three dotted waves, one per frequency band of the microphone
+//   speaking:  the same three bands of the voice being played, as solid waves
 //   idle:      ripples spreading from the center, like water seen from above
 // Any other state (connecting, Wi-Fi setup, upgrading...) shows the stock emoji.
 // The drawing itself is in wave_renderer.cc.
@@ -27,8 +27,8 @@ private:
     lv_timer_t* wave_timer_ = nullptr;
     wave::State state_;
     uint32_t mode_started_ms_ = 0;
-    uint32_t last_push_ms_ = 0;
-    float mic_env_ = 0.0f;
+    uint32_t last_blocks_ = 0;
+    uint32_t missed_frames_ = 0;
     bool power_save_ = false;
 
     void ApplyPalette();

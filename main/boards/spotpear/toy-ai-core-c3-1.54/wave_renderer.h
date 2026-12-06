@@ -13,8 +13,11 @@ namespace wave {
 
 enum class Mode { kNone, kIdle, kListening, kSpeaking };
 
-constexpr int kBars = 17;
-constexpr int kHistory = (kBars + 1) / 2;
+// Frequency bands of the voice, one wave each: low (pitch/body), mid (vowels),
+// high (consonants). See audio_level.h.
+constexpr int kBands = 3;
+constexpr int kStep = 6;                 // pixels between wave points
+constexpr int kPoints = 240 / kStep + 1;  // across the 240 px screen
 
 // lospec.com/palette-list/5yan
 inline lv_color_t Ink() { return lv_color_hex(0x050505); }    // background
@@ -25,11 +28,16 @@ inline lv_color_t Foam() { return lv_color_hex(0xa5f5f5); }   // highlight
 
 struct State {
     Mode mode = Mode::kNone;
-    float history[kHistory] = {};  // mic level, newest first, 0..1
-    float speaker = 0.0f;          // smoothed voice level, 0..1
-    float phase = 0.0f;            // running phase for wobble and waves
-    uint32_t time_ms = 0;          // time since the mode started
+    float bands[kBands] = {};  // smoothed band levels, 0..1: mic while listening, voice while speaking
+    float phase = 0.0f;        // running phase of the waves
+    uint32_t time_ms = 0;      // time since the mode started
+    int16_t ys[kBands][kPoints] = {};  // wave offsets from the center line, filled by Update()
 };
+
+// Compute this frame's wave points from bands and phase. Call once per frame,
+// not from the draw callback: LVGL draws in strips and would redo the math.
+// The ESP32-C3 has no FPU, so this keeps sinf() to ~250 calls per frame.
+void Update(State& state, int screen_height);
 
 // Area that changes in this mode, inside the object's area (smaller is faster on SPI).
 lv_area_t DirtyArea(Mode mode, const lv_area_t& area);
