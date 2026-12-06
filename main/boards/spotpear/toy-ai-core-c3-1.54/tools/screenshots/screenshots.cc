@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../../voice_analysis.h"
 #include "../../wave_renderer.h"
 #include "material_symbols.h"
 
@@ -44,6 +45,103 @@ void DrawWave(lv_event_t* e) {
     lv_area_t area;
     lv_obj_get_coords(obj, &area);
     wave::Draw(lv_event_get_layer(e), area, g_state);
+}
+
+// --- Synthetic voices for the spectrogram picture ---
+// Harmonics of a gliding pitch shaped by two vowel formants, syllable
+// envelopes, and noise bursts for consonants. Fed through the firmware's
+// SpectrumAnalyzer exactly as the codec would feed it.
+struct Syllable {
+    float t0, t1;        // seconds
+    float f0a, f0b;      // pitch glide, Hz
+    float f1, f2;        // vowel formants, Hz
+    float gain;
+};
+struct Hiss {
+    float t0, t1;
+    float lo, hi;        // noise band, Hz
+    float gain;
+};
+
+float Formants(float f, float f1, float f2) {
+    float a = 1.0f / (1.0f + ((f - f1) / 160.0f) * ((f - f1) / 160.0f));
+    float b = 0.6f / (1.0f + ((f - f2) / 220.0f) * ((f - f2) / 220.0f));
+    return a + b + 0.01f;
+}
+
+std::vector<int16_t> Synthesize(float seconds, const std::vector<Syllable>& syl,
+                                const std::vector<Hiss>& hiss, int rate) {
+    std::vector<int16_t> out(static_cast<size_t>(seconds * rate));
+    const float pi = 3.14159265f;
+    uint32_t lcg = 12345;
+    float phase = 0.0f;
+    float bp1 = 0, bp2 = 0;  // crude band-pass state for hiss
+    for (size_t i = 0; i < out.size(); i++) {
+        float t = static_cast<float>(i) / rate;
+        float v = 0.0f;
+        for (const auto& s : syl) {
+            if (t < s.t0 || t > s.t1) continue;
+            float k = (t - s.t0) / (s.t1 - s.t0);
+            float env = sinf(pi * k);
+            float f0 = s.f0a + (s.f0b - s.f0a) * k;
+            phase += 2.0f * pi * f0 / rate;
+            for (int h = 1; h * f0 < 7000.0f; h++) {
+                v += s.gain * env * Formants(h * f0, s.f1, s.f2) * sinf(h * phase) / powf(static_cast<float>(h), 1.3f);  // ~-8 dB/octave like speech
+            }
+        }
+        for (const auto& h : hiss) {
+            if (t < h.t0 || t > h.t1) continue;
+            lcg = lcg * 1664525u + 1013904223u;
+            float n = static_cast<float>(static_cast<int32_t>(lcg)) / 2147483648.0f;
+            // one-pole high-pass then low-pass to keep roughly lo..hi
+            float a_hi = 1.0f - expf(-2.0f * pi * h.hi / rate);
+            float a_lo = 1.0f - expf(-2.0f * pi * h.lo / rate);
+            bp1 += (n - bp1) * a_hi;
+            bp2 += (bp1 - bp2) * a_lo;
+            float k = (t - h.t0) / (h.t1 - h.t0);
+            v += h.gain * sinf(pi * k) * (bp1 - bp2);
+        }
+        float x = v * 5000.0f;
+        out[i] = static_cast<int16_t>(x > 32767 ? 32767 : (x < -32768 ? -32768 : x));
+    }
+    return out;
+}
+
+void FillSpectrogram(wave::Spectrogram& spec) {
+    const int rate = 24000;
+    const int column = rate * 80 / 1000;  // the firmware adds a column every 80 ms
+    // You (mic): "tell me a story", rising pitch, a hissy "s" and "t".
+    std::vector<Syllable> you = {{0.10f, 0.45f, 125, 140, 550, 1800, 1.0f},
+                                 {0.50f, 0.80f, 140, 150, 300, 2300, 0.9f},
+                                 {1.05f, 1.45f, 135, 175, 700, 1200, 1.0f},
+                                 {1.55f, 1.95f, 170, 190, 450, 2000, 0.8f}};
+    std::vector<Hiss> you_hiss = {{0.92f, 1.04f, 4000, 7000, 0.9f}, {1.46f, 1.54f, 2500, 6000, 0.6f}};
+    // The machine (speaker): "once upon a time", higher and falling pitch, "sh".
+    std::vector<Syllable> bot = {{0.05f, 0.40f, 215, 205, 500, 900, 1.0f},
+                                 {0.45f, 0.75f, 205, 195, 650, 1100, 0.9f},
+                                 {0.95f, 1.35f, 200, 175, 700, 1250, 1.0f},
+                                 {1.40f, 1.85f, 180, 160, 400, 2200, 0.8f}};
+    std::vector<Hiss> bot_hiss = {{0.78f, 0.93f, 2500, 5000, 0.8f}};
+
+    voice::Levels levels;
+    voice::SpectrumAnalyzer mic(rate), speaker(rate);
+    auto feed = [&](const std::vector<int16_t>& audio, voice::SpectrumAnalyzer& an,
+                    wave::Source who) {
+        for (size_t i = 0; i + column <= audio.size(); i += column) {
+            an.Process(audio.data() + i, column, levels);
+            uint8_t rows[wave::kSpecRows];
+            for (int r = 0; r < wave::kSpecRows; r++) {
+                rows[r] = levels.spectrum[r].exchange(0);
+            }
+            bool any = false;
+            for (uint8_t v : rows) any |= v > 40;
+            wave::PushColumn(spec, rows, any ? who : wave::Source::kNone);
+        }
+    };
+    feed(Synthesize(2.0f, you, you_hiss, rate), mic, wave::Source::kMic);
+    std::vector<int16_t> gap(rate * 3 / 10, 0);
+    feed(gap, mic, wave::Source::kNone);
+    feed(Synthesize(2.0f, bot, bot_hiss, rate), speaker, wave::Source::kSpeaker);
 }
 
 // --- Minimal PNG writer (stored deflate blocks, no dependencies) ---
@@ -243,6 +341,13 @@ int main(int argc, char** argv) {
     g_state.phase = 5.2f;
     wave::Update(g_state, kH);
     Render(s, "Speaking...", "Once upon a time, a wave...", out + "/speaking.png");
+
+    // Spectrogram mode: your question, a short gap, then the machine answering.
+    g_state = {};
+    g_state.mode = wave::Mode::kSpeaking;
+    g_state.visual = wave::Visual::kSpectrogram;
+    FillSpectrogram(g_state.spec);
+    Render(s, "Speaking...", "Once upon a time, a wave...", out + "/spectrogram.png");
 
     // Idle: ripples a few seconds in, clock in the status bar, no subtitle.
     g_state = {};

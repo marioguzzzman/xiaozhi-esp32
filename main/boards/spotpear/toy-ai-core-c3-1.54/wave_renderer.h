@@ -26,8 +26,28 @@ inline lv_color_t Teal() { return lv_color_hex(0x055555); }   // dark teal
 inline lv_color_t Water() { return lv_color_hex(0x55a5a5); }  // water
 inline lv_color_t Foam() { return lv_color_hex(0xa5f5f5); }   // highlight
 
+// What listening and speaking look like. Switchable by voice (MCP tool
+// self.screen.set_visual_mode) and remembered across reboots.
+enum class Visual { kWaves, kSpectrogram };
+
+// Low-resolution scrolling spectrogram: 60 columns x 24 rows of 4x6 px cells,
+// newest column on the right, about 5 seconds of history.
+constexpr int kSpecCols = 60;
+constexpr int kSpecRows = 24;
+enum class Source : uint8_t { kNone, kMic, kSpeaker };
+
+struct Spectrogram {
+    uint8_t cells[kSpecCols][kSpecRows] = {};  // 0..255 loudness, row 0 = lowest frequency
+    Source source[kSpecCols] = {};             // whose voice each column is
+    int head = 0;                              // next column to write = oldest column
+};
+
+void PushColumn(Spectrogram& spec, const uint8_t rows[kSpecRows], Source source);
+
 struct State {
     Mode mode = Mode::kNone;
+    Visual visual = Visual::kWaves;
+    Spectrogram spec;
     float bands[kBands] = {};  // smoothed band levels, 0..1: mic while listening, voice while speaking
     float phase = 0.0f;        // running phase of the waves
     uint32_t time_ms = 0;      // time since the mode started

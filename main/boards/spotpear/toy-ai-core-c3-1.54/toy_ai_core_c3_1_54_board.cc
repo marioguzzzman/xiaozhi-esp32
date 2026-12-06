@@ -28,6 +28,7 @@ private:
     esp_lcd_panel_io_handle_t panel_io_ = nullptr;
     esp_lcd_panel_handle_t panel_ = nullptr;
     Display* display_ = nullptr;
+    WaveLcdDisplay* wave_display_ = nullptr;
     Button boot_button_;
     PowerSaveTimer* power_save_timer_ = nullptr;
     PressToTalkMcpTool* press_to_talk_tool_ = nullptr;
@@ -121,9 +122,10 @@ private:
         ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_, true));
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_, true));
 
-        display_ = new WaveLcdDisplay(panel_io_, panel_, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                                      DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X,
-                                      DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+        wave_display_ = new WaveLcdDisplay(panel_io_, panel_, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                                           DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X,
+                                           DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+        display_ = wave_display_;
     }
 
     void InitializeButtons() {
@@ -155,6 +157,32 @@ private:
     void InitializeTools() {
         press_to_talk_tool_ = new PressToTalkMcpTool();
         press_to_talk_tool_->Initialize();
+
+        // Lets the user say "show the spectrogram" / "go back to the waves".
+        McpServer::GetInstance().AddTool(
+            "self.screen.set_visual_mode",
+            "Change how the screen visualizes voices while the user talks and while you talk. "
+            "`waves`: three flowing waves, one per frequency band (thick teal = low/pitch, "
+            "middle = vowels, thin bright = consonants); dotted for the user's voice, solid for "
+            "yours. "
+            "`spectrogram`: a scrolling low-resolution spectrogram of the last ~5 seconds, "
+            "frequency upward and brighter = louder; the bottom strip is dotted under the "
+            "user's voice and solid under yours. "
+            "Use it when the user asks to switch, toggle or change the screen visualization. "
+            "The choice is remembered after restarts.",
+            PropertyList({Property("mode", kPropertyTypeString)}),
+            [this](const PropertyList& properties) -> ToolResult {
+                auto mode = properties["mode"].value<std::string>();
+                if (mode == "waves") {
+                    wave_display_->SetVisual(wave::Visual::kWaves);
+                } else if (mode == "spectrogram") {
+                    wave_display_->SetVisual(wave::Visual::kSpectrogram);
+                } else {
+                    return std::unexpected("Invalid mode: " + mode + " (use waves or spectrogram)");
+                }
+                ESP_LOGI(TAG, "Screen visual mode: %s", mode.c_str());
+                return std::string("Screen now shows ") + mode;
+            });
     }
 
 public:

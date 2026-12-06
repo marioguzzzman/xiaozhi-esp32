@@ -59,14 +59,14 @@ The emoji area is replaced by animations in the lospec
 | Color     | Hex       | Used for                         |
 |-----------|-----------|----------------------------------|
 | Ink       | `#050505` | background (also behind the status text and subtitles) |
-| Deep blue | `#050555` | (unused for now)                 |
+| Deep blue | `#050555` | quiet spectrogram cells          |
 | Teal      | `#055555` | low band wave, outer rings       |
 | Water     | `#55a5a5` | mid band wave, ripple source     |
 | Foam      | `#a5f5f5` | text, high band wave, new rings  |
 
-| Listening | Speaking | Idle |
-|:---------:|:--------:|:----:|
-| ![Listening](screenshots/listening.png) | ![Speaking](screenshots/speaking.png) | ![Idle](screenshots/idle.png) |
+| Listening | Speaking | Spectrogram | Idle |
+|:---------:|:--------:|:-----------:|:----:|
+| ![Listening](screenshots/listening.png) | ![Speaking](screenshots/speaking.png) | ![Spectrogram](screenshots/spectrogram.png) | ![Idle](screenshots/idle.png) |
 
 | Device state | Animation |
 |--------------|-----------|
@@ -90,6 +90,29 @@ pauses read clearly. The motion speeds up a little with loudness. Pitch itself
 (the exact note) is not measured; it shows only indirectly as energy moving
 between the low and mid bands.
 
+### Spectrogram mode
+
+A second look for listening and speaking: a scrolling spectrogram of the last
+~5 seconds. Time runs right to left (newest on the right), frequency goes up
+(24 log-spaced rows from 200 Hz to 7.5 kHz), and loudness is color, from black
+through deep blue, teal and water to foam. The strip under the columns shows
+whose voice it was: dotted for you, solid for the machine. A new column is
+added every 80 ms.
+
+It is low resolution on purpose (60 × 24 cells of 4 × 6 px): enough to see
+syllables, pauses, consonant hiss and pitch moving up or down, not single
+harmonics. A 256-point fixed-point FFT runs on each audio block only while this
+mode is on.
+
+### Switching modes by voice
+
+The board adds a device tool, `self.screen.set_visual_mode` (`waves` or
+`spectrogram`), which the assistant sees. Say "show the spectrogram" or "switch
+back to the waves". The choice is saved (NVS namespace `toy_screen`, key
+`visual`) and survives restarts.
+
+Why things are built this way: see [DECISIONS.md](DECISIONS.md).
+
 The status text at the top and the subtitles at the bottom sit directly on the
 dark background, with no bar behind them. The animation pauses when the
 power-save timer puts the screen to sleep.
@@ -100,6 +123,8 @@ of the screen. On the device the animations move at about 25 fps.
 
 How it works:
 
+- `voice_analysis.h`: the analysis, plain C++ shared with the screenshot tool:
+  `BandMeter` (three bands) and `SpectrumAnalyzer` (FFT, 24 rows).
 - `audio_level.h`: `LevelMeterEs8311AudioCodec` wraps the ES8311 codec and
   splits every block of microphone input and speaker output into the three
   bands with integer crossover filters (two one-pole low-passes at 400 Hz and
@@ -250,6 +275,9 @@ Spotpear also publishes their factory images on the wiki
 | Silence detection        | `kMissedFramesForSilence` in `wave_lcd_display.cc` |
 | Responsiveness           | the attack/release values in `Tick()` (`Follow(...)`) |
 | Sensitivity              | the -60 dB floor in `BandMeter::ToLevel()` |
+| Spectrogram range/scale  | 200 Hz-7.5 kHz, 50 dB scale and +12 dB tilt in `SpectrumAnalyzer` |
+| Spectrogram speed        | `kFramesPerColumn` in `wave_lcd_display.cc` (2 = a column every 80 ms) |
+| Spectrogram cell size    | `kSpecCols`, `kSpecRows` in `wave_renderer.h`, `kCellW`/`kCellH` in `DrawSpectrogram()` |
 | Which states animate     | the `switch` in `Tick()` |
 | Text and bar backgrounds | `ApplyPalette()` in `wave_lcd_display.cc` |
 

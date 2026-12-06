@@ -83,6 +83,74 @@ void DrawBands(lv_layer_t* layer, const lv_area_t& area, const State& s, bool do
     }
 }
 
+// Scrolling spectrogram: frequency upward, time to the left, brightness =
+// loudness through the palette (ink, deep, teal, water, foam). The strip at
+// the bottom says whose voice it was: dotted for you, solid for the machine.
+// LVGL draws in 20-line strips, so only the rows inside the current strip are
+// issued, and runs of equal color in a row become one rectangle.
+void DrawSpectrogram(lv_layer_t* layer, const lv_area_t& area, const State& s) {
+    constexpr int kCellW = 4;
+    constexpr int kCellH = 6;
+    constexpr int kLevels = 32;
+    constexpr int kMarkerH = 3;
+    static lv_color_t lut[kLevels];
+    static bool lut_ready = false;
+    if (!lut_ready) {
+        const lv_color_t stops[] = {Ink(), Deep(), Teal(), Water(), Foam()};
+        for (int i = 0; i < kLevels; i++) {
+            float t = static_cast<float>(i) / (kLevels - 1) * 4.0f;
+            int k = static_cast<int>(t);
+            if (k > 3) k = 3;
+            float f = t - k;
+            lut[i] = lv_color_mix(stops[k + 1], stops[k], static_cast<uint8_t>(f * 255));
+        }
+        lut_ready = true;
+    }
+
+    const int w = kSpecCols * kCellW;
+    const int h = kSpecRows * kCellH;
+    const int x0 = area.x1 + (lv_area_get_width(&area) - w) / 2;
+    const int y0 = area.y1 + (lv_area_get_height(&area) - h - kMarkerH - 1) / 2;
+    const lv_area_t& clip = layer->_clip_area;
+
+    for (int r = 0; r < kSpecRows; r++) {
+        int y1 = y0 + (kSpecRows - 1 - r) * kCellH;  // low frequencies at the bottom
+        int y2 = y1 + kCellH - 1;
+        if (y2 < clip.y1 || y1 > clip.y2) {
+            continue;
+        }
+        int run_start = 0;
+        int run_level = -1;
+        for (int c = 0; c <= kSpecCols; c++) {
+            int level = -1;
+            if (c < kSpecCols) {
+                uint8_t v = s.spec.cells[(s.spec.head + c) % kSpecCols][r];
+                level = v < 40 ? -1 : v * kLevels / 256;  // very quiet cells stay background
+            }
+            if (level != run_level) {
+                if (run_level >= 0) {
+                    Rect(layer, x0 + run_start * kCellW, y1, x0 + c * kCellW - 1, y2, 0, lut[run_level]);
+                }
+                run_start = c;
+                run_level = level;
+            }
+        }
+    }
+
+    int my1 = y0 + h + 1;
+    if (my1 + kMarkerH - 1 >= clip.y1 && my1 <= clip.y2) {
+        for (int c = 0; c < kSpecCols; c++) {
+            Source src = s.spec.source[(s.spec.head + c) % kSpecCols];
+            int x = x0 + c * kCellW;
+            if (src == Source::kSpeaker) {
+                Rect(layer, x, my1, x + kCellW - 1, my1 + kMarkerH - 1, 0, Foam());
+            } else if (src == Source::kMic && (c & 1) == 0) {
+                Rect(layer, x + 1, my1, x + kCellW - 2, my1 + kMarkerH - 1, 0, Foam());
+            }
+        }
+    }
+}
+
 // Ripples seen from above: rings start at the center, spread out to the edge
 // of the screen and fade, a new one every second. Loops forever.
 void DrawIdle(lv_layer_t* layer, const lv_area_t& area, const State& s) {
@@ -126,6 +194,14 @@ void DrawIdle(lv_layer_t* layer, const lv_area_t& area, const State& s) {
 
 }  // namespace
 
+void PushColumn(Spectrogram& spec, const uint8_t rows[kSpecRows], Source source) {
+    for (int r = 0; r < kSpecRows; r++) {
+        spec.cells[spec.head][r] = rows[r];
+    }
+    spec.source[spec.head] = source;
+    spec.head = (spec.head + 1) % kSpecCols;
+}
+
 void Update(State& s, int height) {
     if (s.mode != Mode::kListening && s.mode != Mode::kSpeaking) {
         return;
@@ -161,10 +237,12 @@ lv_area_t DirtyArea(Mode mode, const lv_area_t& area) {
 void Draw(lv_layer_t* layer, const lv_area_t& area, const State& state) {
     switch (state.mode) {
         case Mode::kListening:
-            DrawBands(layer, Band(area), state, true);
-            break;
         case Mode::kSpeaking:
-            DrawBands(layer, Band(area), state, false);
+            if (state.visual == Visual::kSpectrogram) {
+                DrawSpectrogram(layer, Band(area), state);
+            } else {
+                DrawBands(layer, Band(area), state, state.mode == Mode::kListening);
+            }
             break;
         case Mode::kIdle:
             DrawIdle(layer, area, state);

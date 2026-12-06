@@ -4,6 +4,8 @@
 #include "display/lcd_display.h"
 #include "wave_renderer.h"
 
+#include <atomic>
+
 // SPI LCD display that replaces the emoji with voice animations in the lospec
 // "5yan" palette, with the status and subtitle text straight on the dark
 // background (no bar behind them):
@@ -19,6 +21,10 @@ public:
                    bool swap_xy);
 
     void SetupUI() override;
+
+    // Waves or spectrogram while listening/speaking. Thread-safe; saved to NVS.
+    void SetVisual(wave::Visual visual);
+    wave::Visual GetVisual() const { return visual_.load(); }
     void SetTheme(Theme* theme) override;
     void SetPowerSaveMode(bool on) override;
 
@@ -29,7 +35,9 @@ private:
     uint32_t mode_started_ms_ = 0;
     uint32_t last_blocks_ = 0;
     uint32_t missed_frames_ = 0;
+    uint32_t frame_ = 0;
     bool power_save_ = false;
+    std::atomic<wave::Visual> visual_{wave::Visual::kWaves};
 
     void ApplyPalette();
     void SetMode(wave::Mode mode);

@@ -2,6 +2,7 @@
 
 #include "application.h"
 #include "audio_level.h"
+#include "settings.h"
 
 #include <esp_log.h>
 
@@ -11,7 +12,12 @@ namespace {
 
 constexpr uint32_t kFrameMs = 40;                // ~25 fps
 constexpr uint32_t kMissedFramesForSilence = 3;  // no audio block for 120 ms = silence
+constexpr uint32_t kFramesPerColumn = 2;         // spectrogram: a column every 80 ms
 constexpr float kTwoPi = 6.2831853f;
+constexpr const char* kSettingsNs = "toy_screen";
+constexpr const char* kVisualKey = "visual";
+
+static_assert(wave::kSpecRows == voice::kSpectrumRows, "spectrogram rows must match the analyzer");
 
 // Fast attack, slow release, so the picture follows syllables without flicker.
 float Follow(float env, float target, float attack, float release) {
@@ -24,7 +30,25 @@ WaveLcdDisplay::WaveLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel
                                int width, int height, int offset_x, int offset_y, bool mirror_x,
                                bool mirror_y, bool swap_xy)
     : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y,
-                    swap_xy) {}
+                    swap_xy) {
+    Settings settings(kSettingsNs, false);
+    bool spectrogram = settings.GetString(kVisualKey, "waves") == "spectrogram";
+    visual_ = spectrogram ? wave::Visual::kSpectrogram : wave::Visual::kWaves;
+    audio_level::spectrum_enabled = spectrogram;
+}
+
+void WaveLcdDisplay::SetVisual(wave::Visual visual) {
+    visual_ = visual;
+    audio_level::spectrum_enabled = visual == wave::Visual::kSpectrogram;
+    {
+        Settings settings(kSettingsNs, true);
+        settings.SetString(kVisualKey, visual == wave::Visual::kSpectrogram ? "spectrogram" : "waves");
+    }
+    DisplayLockGuard lock(this);
+    if (wave_obj_ != nullptr) {
+        lv_obj_invalidate(wave_obj_);
+    }
+}
 
 void WaveLcdDisplay::SetupUI() {
     if (setup_ui_called_) {
@@ -153,7 +177,7 @@ void WaveLcdDisplay::Tick() {
     }
 
     // Listening shows the microphone, speaking shows the voice being played.
-    audio_level::Levels& src =
+    voice::Levels& src =
         state_.mode == wave::Mode::kSpeaking ? audio_level::speaker : audio_level::mic;
     uint32_t blocks = src.blocks.load(std::memory_order_relaxed);
     if (blocks != last_blocks_) {
@@ -178,10 +202,32 @@ void WaveLcdDisplay::Tick() {
     if (state_.phase > 1000.0f * kTwoPi) {
         state_.phase -= 1000.0f * kTwoPi;
     }
+    frame_++;
 
     lv_area_t area;
     lv_obj_get_coords(wave_obj_, &area);
-    wave::Update(state_, lv_area_get_height(&area));
+    wave::Visual visual = visual_.load();
+    if (visual != state_.visual) {
+        state_.visual = visual;
+        lv_obj_invalidate(wave_obj_);
+    }
+    bool talking = state_.mode == wave::Mode::kListening || state_.mode == wave::Mode::kSpeaking;
+    if (talking && visual == wave::Visual::kSpectrogram) {
+        // The spectrogram only changes when a column is added (12.5 per second).
+        if (frame_ % kFramesPerColumn != 0) {
+            return;
+        }
+        uint8_t rows[wave::kSpecRows];
+        for (int r = 0; r < wave::kSpecRows; r++) {
+            rows[r] = silent ? 0 : src.spectrum[r].exchange(0, std::memory_order_relaxed);
+        }
+        wave::Source who = silent ? wave::Source::kNone
+                           : state_.mode == wave::Mode::kSpeaking ? wave::Source::kSpeaker
+                                                                  : wave::Source::kMic;
+        wave::PushColumn(state_.spec, rows, who);
+    } else {
+        wave::Update(state_, lv_area_get_height(&area));
+    }
     lv_area_t dirty = wave::DirtyArea(state_.mode, area);
     lv_obj_invalidate_area(wave_obj_, &dirty);
 }
