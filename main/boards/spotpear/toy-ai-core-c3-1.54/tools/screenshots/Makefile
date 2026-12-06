@@ -1,0 +1,47 @@
+# Desktop renderer for the README screenshots.
+#
+# Needs a build of the firmware first (for managed_components/), then:
+#   make -C main/boards/spotpear/toy-ai-core-c3-1.54/tools/screenshots
+# The PNGs land in ../../screenshots/.
+
+ROOT     := ../../../../../..
+LVGL     := $(ROOT)/managed_components/lvgl__lvgl
+FONTS    := $(ROOT)/managed_components/78__xiaozhi-fonts
+BOARD    := ../..
+OUT      := $(BOARD)/screenshots
+BUILD    := build
+
+LVGL_SRC := $(shell find $(LVGL)/src -name '*.c')
+FONT_SRC := $(FONTS)/src/font_noto_sans_basic_16_4.c $(FONTS)/src/font_material_symbols_16_4.c
+C_OBJ    := $(patsubst $(ROOT)/%.c,$(BUILD)/%.o,$(LVGL_SRC) $(FONT_SRC))
+
+DEFS     := -DLV_CONF_SKIP -DLV_COLOR_DEPTH=16 -DLV_MEM_SIZE=262144U -DLV_USE_LOG=0
+INC      := -I$(LVGL) -I$(LVGL)/src -I$(FONTS)/include -I$(BOARD)
+CFLAGS   := -O2 $(DEFS) $(INC)
+CXXFLAGS := -O2 -std=c++17 $(DEFS) $(INC)
+
+all: $(OUT)/listening.png
+
+$(OUT)/listening.png: $(BUILD)/screenshots
+	mkdir -p $(OUT)
+	./$(BUILD)/screenshots $(OUT)
+
+$(BUILD)/screenshots: $(C_OBJ) $(BUILD)/screenshots.o $(BUILD)/wave_renderer.o
+	$(CXX) -o $@ $^ -lm
+
+$(BUILD)/%.o: $(ROOT)/%.c
+	@mkdir -p $(dir $@)
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/screenshots.o: screenshots.cc $(BOARD)/wave_renderer.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/wave_renderer.o: $(BOARD)/wave_renderer.cc $(BOARD)/wave_renderer.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all clean

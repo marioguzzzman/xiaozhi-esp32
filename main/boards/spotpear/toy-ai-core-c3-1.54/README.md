@@ -58,32 +58,42 @@ The emoji area is replaced by animations in the lospec
 
 | Color     | Hex       | Used for                         |
 |-----------|-----------|----------------------------------|
-| Ink       | `#050505` | background                       |
-| Deep blue | `#050555` | top/bottom bars, baseline, water line |
-| Teal      | `#055555` | quiet bars, back wave, last ring |
-| Water     | `#55a5a5` | drop, middle wave                |
-| Foam      | `#a5f5f5` | text, loud bars, front wave, splash |
+| Ink       | `#050505` | background (also behind the status text and subtitles) |
+| Deep blue | `#050555` | listening baseline               |
+| Teal      | `#055555` | quiet bars, back wave, outer rings |
+| Water     | `#55a5a5` | middle wave, ripple source       |
+| Foam      | `#a5f5f5` | text, loud bars, front wave, new rings |
+
+| Listening | Speaking | Idle |
+|:---------:|:--------:|:----:|
+| ![Listening](screenshots/listening.png) | ![Speaking](screenshots/speaking.png) | ![Idle](screenshots/idle.png) |
 
 | Device state | Animation |
 |--------------|-----------|
 | Listening    | 17 mirrored bars. The newest microphone level is in the middle and older levels travel outward, so each word ripples across the screen. Loud bars get bright caps. |
 | Speaking     | Three sine waves of different lengths and speeds, tapered at the edges. Their height follows the voice being played. |
-| Idle         | A drop swells at the top, falls, splashes two droplets and leaves three fading rings on still water. Loops every 3.6 s. |
+| Idle         | Ripples seen from above: a ring is born at the center every second, spreads to the edge of the screen and fades from foam to teal, while the center point pulses. |
 | Anything else (Wi-Fi setup, connecting, activating, upgrading) | The stock emoji screen. |
 
-The status text at the top and the subtitles at the bottom stay on screen.
-The animation pauses when the power-save timer puts the screen to sleep.
+The status text at the top and the subtitles at the bottom sit directly on the
+dark background, with no bar behind them. The animation pauses when the
+power-save timer puts the screen to sleep.
+
+The screenshots are 2x renders of the real drawing code made on a computer
+(see [Regenerating the screenshots](#regenerating-the-screenshots)), not photos
+of the screen. On the device the animations move at about 25 fps.
 
 How it works:
 
 - `audio_level.h`: `LevelMeterEs8311AudioCodec` wraps the ES8311 codec and
   measures the loudness (RMS, -60 to 0 dBFS mapped to 0..1) of every block of
   microphone input and speaker output.
+- `wave_renderer.cc`: the drawing itself, plain LVGL with no ESP-IDF code, so it
+  also builds on a computer for the screenshots. Lines, rounded rectangles and
+  ring borders only; nothing is buffered, so it fits the C3's RAM without PSRAM.
 - `wave_lcd_display.cc`: `WaveLcdDisplay` extends `SpiLcdDisplay`. An LVGL
   timer runs at 25 fps, reads the device state and the two levels, smooths them
-  (fast attack, slow release) and redraws a single LVGL object with lines,
-  rounded rectangles and triangles. Nothing is buffered, so it fits the C3's
-  RAM without PSRAM.
+  (fast attack, slow release) and redraws only the part of the screen that moves.
 - All of it lives in this board folder. No core firmware file is changed.
 
 ## Set up ESP-IDF 6 (WSL Ubuntu)
@@ -207,22 +217,36 @@ Spotpear also publishes their factory images on the wiki
 
 ## Changing the animations
 
-Everything is in `wave_lcd_display.cc`:
-
 | What                     | Where |
 |--------------------------|-------|
-| Palette                  | `kInk`, `kDeep`, `kTeal`, `kWater`, `kFoam` at the top |
-| Frame rate               | `kFrameMs` (40 ms = 25 fps) |
-| How fast bars travel out | `kHistoryMs` |
-| Number of bars           | `kBars` in `wave_lcd_display.h` |
+| Palette                  | `Ink()`, `Deep()`, `Teal()`, `Water()`, `Foam()` in `wave_renderer.h` |
+| Number of bars           | `kBars` in `wave_renderer.h` |
+| Bar look                 | `DrawListening()` in `wave_renderer.cc` |
+| Wave shapes              | the `waves[]` table in `DrawSpeaking()` (cycles, speed, height, color, width) |
+| Ripple timing            | `kSpawnMs` (a new ring every N ms) and `kLifeMs` (how long a ring lives) in `DrawIdle()` |
+| Frame rate               | `kFrameMs` in `wave_lcd_display.cc` (40 ms = 25 fps) |
+| How fast bars travel out | `kHistoryMs` in `wave_lcd_display.cc` |
 | Responsiveness           | the attack/release values in `Tick()` (`Follow(...)`) |
 | Mic sensitivity          | the -60 dB floor in `audio_level.h` (`BlockLevel`) |
-| Wave shapes              | the `waves[]` table in `DrawSpeaking()` (cycles, speed, height, color, width) |
-| Drop timing              | `kForm`, `kFall`, `kRipple` in `DrawIdle()` |
 | Which states animate     | the `switch` in `Tick()` |
+| Text and bar backgrounds | `ApplyPalette()` in `wave_lcd_display.cc` |
 
 After a change, rebuild and flash only the app to keep Wi-Fi settings:
 `idf.py -p /dev/ttyACM0 app-flash` from WSL.
+
+### Regenerating the screenshots
+
+`tools/screenshots` builds a small desktop program from the firmware's own LVGL
+(9.5), fonts and `wave_renderer.cc`, lays out the screen like the firmware does
+and writes `screenshots/*.png`. It needs one firmware build first (for
+`managed_components/`) and a host `gcc`/`g++`:
+
+```sh
+make -C main/boards/spotpear/toy-ai-core-c3-1.54/tools/screenshots
+```
+
+The sample levels, texts and times for each picture are at the bottom of
+`tools/screenshots/screenshots.cc`.
 
 ## Keeping the fork up to date
 
@@ -246,4 +270,5 @@ or an ESP-IDF update, run `idf.py fullclean` before building.
 | Can't connect / stuck flashing | Hold BOOT, tap the power/reset (or replug USB), release BOOT, retry |
 | Log repeats "ES8311 not detected" | Wrong firmware for this board; flash the factory backup |
 | Colors look negative | `esp_lcd_panel_invert_color` in the board file must stay `true` for this panel |
+| Black looks grey and dark blue looks bright in phone photos | The camera brightens the dark screen; compare with the screenshots instead |
 | Animation stuck on emoji | The device is not idle/listening/speaking yet (Wi-Fi setup or activation); finish setup |
