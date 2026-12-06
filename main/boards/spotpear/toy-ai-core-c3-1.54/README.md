@@ -141,6 +141,29 @@ What to look for:
 The resolution is too coarse to see individual harmonics or name a musical
 note, so read it for shape and rhythm, not exact pitch.
 
+### Voice report: the assistant can read how voices sounded
+
+The board keeps a rolling memory of the conversation's sound (about 16 s of
+speech per side; silences are not stored) and hands a summary to the assistant
+through a device tool, `self.audio.get_voice_report`. Ask "how did my voice
+sound?", "was I speaking fast?" or "compare your voice and mine" and it answers
+from measurements instead of guessing. Per turn it reports:
+
+- **loudness** (median and how much it varies)
+- **pitch** (median, range in semitones, rising or falling overall, how much was voiced)
+- **tone balance** (share of low, mid and high bands: warm, balanced or bright)
+- **pace** (syllables per second) and **pauses** inside the turn
+
+Your microphone is recorded only while the device is listening to you, not
+while it waits for the wake word. Words, emotion and accent are not measured,
+and the labels are rough thresholds that still need calibrating on real voices.
+`make -C main/boards/spotpear/toy-ai-core-c3-1.54/tools/screenshots report-test`
+prints the report for synthetic voices with known pitch and pace. The code is
+in `voice_report.h`.
+
+The assistant's personality lives on xiaozhi.me, not here; its versions are
+archived in [`persona/`](../../../../persona/README.md).
+
 ### Switching modes by voice
 
 The board adds a device tool, `self.screen.set_visual_mode` (`waves` or

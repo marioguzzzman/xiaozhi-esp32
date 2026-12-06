@@ -34,6 +34,9 @@ Every earlier version of the screens is in the
 - **Switch by voice.** Ask the assistant "show the spectrogram" or "go back to the
   waves". It calls the device tool `self.screen.set_visual_mode`, and the choice
   is remembered after restarts.
+- **Voice report.** Ask "how did my voice sound?" and the assistant reads what the
+  board measured: loudness, pitch and intonation, tone balance, pace and pauses
+  for your recent turns and its own (`self.audio.get_voice_report`).
 - **Idle.** Rings spread from the center of the screen every second.
 - Text (status and subtitles) sits directly on the black background, in the
   [5yan](https://lospec.com/palette-list/5yan) palette.
@@ -45,8 +48,9 @@ Every earlier version of the screens is in the
 | Board support (ES8311 audio, ST7789 screen, button, LED) | Working on hardware |
 | Waves, idle ripples, text on black | Working on hardware |
 | Three-band analysis (mic and speaker) | On hardware; band balance still to tune on real conversations |
-| Spectrogram mode and voice switching | Built and flashed; to verify in a real conversation |
-| Pitch tracking | Not done (see decisions log) |
+| Spectrogram mode and voice switching | Working on hardware (switched by voice in a real conversation) |
+| Voice report (pitch, pace, pauses, tone) | Flashed and tested on synthetic voices; labels to calibrate on real voices |
+| Persona v1 (voice research companion) | Drafted in `persona/`, not applied yet |
 
 ## Hardware
 
@@ -77,6 +81,8 @@ WSL, first-time Wi-Fi setup, tuning the visuals and troubleshooting.
 |------|-----------|
 | [`board README`](../main/boards/spotpear/toy-ai-core-c3-1.54/README.md) | Full setup, build, flash and tuning guide |
 | [`DECISIONS.md`](../main/boards/spotpear/toy-ai-core-c3-1.54/DECISIONS.md) | Why things are the way they are |
+| [`persona/`](../persona/README.md) | Every version of the assistant's personality prompt |
+| `voice_report.h` | Measures pitch, pace, pauses and tone for the voice report tool |
 | [`archive/`](../main/boards/spotpear/toy-ai-core-c3-1.54/archive/README.md) | Every earlier version of the screens, with its commit |
 | `voice_analysis.h` | Three-band meter and spectrum analyzer (fixed point) |
 | `wave_renderer.cc` | All drawing (plain LVGL) |

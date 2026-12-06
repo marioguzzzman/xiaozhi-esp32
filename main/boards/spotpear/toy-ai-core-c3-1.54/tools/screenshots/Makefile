@@ -45,7 +45,15 @@ $(BUILD)/%.o: $(ROOT)/%.c
 	@mkdir -p $(dir $@)
 	@$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/screenshots.o: screenshots.cc $(BOARD)/wave_renderer.h
+# Prints the voice report for synthetic voices (no LVGL needed).
+report-test: $(BUILD)/voice_report_test
+	./$(BUILD)/voice_report_test
+
+$(BUILD)/voice_report_test: voice_report_test.cc synthetic_voice.h $(BOARD)/voice_report.h
+	@mkdir -p $(BUILD)
+	$(CXX) -O2 -std=c++17 -Wall -o $@ $< -lm
+
+$(BUILD)/screenshots.o: screenshots.cc synthetic_voice.h $(BOARD)/wave_renderer.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -56,4 +64,4 @@ $(BUILD)/wave_renderer.o: $(BOARD)/wave_renderer.cc $(BOARD)/wave_renderer.h
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean archive
+.PHONY: all clean archive report-test

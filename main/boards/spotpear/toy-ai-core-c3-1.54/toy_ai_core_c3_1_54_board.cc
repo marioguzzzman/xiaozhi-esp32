@@ -161,15 +161,8 @@ private:
         // Lets the user say "show the spectrogram" / "go back to the waves".
         McpServer::GetInstance().AddTool(
             "self.screen.set_visual_mode",
-            "Change how the screen visualizes voices while the user talks and while you talk. "
-            "`waves`: three flowing waves, one per frequency band (thick teal = low/pitch, "
-            "middle = vowels, thin bright = consonants); dotted for the user's voice, solid for "
-            "yours. "
-            "`spectrogram`: a scrolling low-resolution spectrogram of the last ~5 seconds, "
-            "frequency upward and brighter = louder; the bottom strip is dotted under the "
-            "user's voice and solid under yours. "
-            "Use it when the user asks to switch, toggle or change the screen visualization. "
-            "The choice is remembered after restarts.",
+            "Switch the screen's voice visualization: `waves` (three frequency-band waves) or "
+            "`spectrogram` (scrolling spectrogram of the last ~5 s). Remembered after restart.",
             PropertyList({Property("mode", kPropertyTypeString)}),
             [this](const PropertyList& properties) -> ToolResult {
                 auto mode = properties["mode"].value<std::string>();
@@ -182,6 +175,21 @@ private:
                 }
                 ESP_LOGI(TAG, "Screen visual mode: %s", mode.c_str());
                 return std::string("Screen now shows ") + mode;
+            });
+
+        McpServer::GetInstance().AddTool(
+            "self.audio.get_voice_report",
+            "How the recent conversation sounded, measured from the raw audio of the user and of "
+            "you: per turn loudness, pitch, intonation, tone balance, pace, pauses. Use when "
+            "asked about voice, tone, intonation or pace. Words and emotion are not measured.",
+            PropertyList(),
+            [](const PropertyList&) -> ToolResult {
+                if (audio_level::mic_recorder == nullptr || audio_level::speaker_recorder == nullptr) {
+                    return std::unexpected("Voice report is not available");
+                }
+                return voice::VoiceReport({{audio_level::mic_recorder, "user"},
+                                           {audio_level::speaker_recorder, "assistant"}},
+                                          static_cast<uint32_t>(esp_timer_get_time() / 1000));
             });
     }
 

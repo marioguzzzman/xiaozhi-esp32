@@ -126,3 +126,38 @@ section per version with its date and commit, newest first.
 
 **The screenshot PNGs are now zlib-compressed** (about 690 KB to 5–8 KB
 each), so keeping a history of images costs almost nothing in the repo.
+
+## 2026-12-06 · Voice report and persona archive
+
+**The assistant gets a measured voice report, not the audio itself.** The
+xiaozhi.me assistant only receives transcribed text, so it can't tell how
+something was said. The board now measures both streams and the device tool
+`self.audio.get_voice_report` returns a short text summary per turn
+(loudness, pitch and intonation, tone balance, pace, pauses).
+- Text over a picture of the spectrogram: the image path (camera upload) costs
+  too much RAM on the C3, and numbers are clearer for a language model.
+- Real listening (emotion, accent) needs an audio-capable model on a
+  self-hosted server; left for the self-hosted server work.
+- Pitch: autocorrelation on audio decimated to ~6 kHz, 70-400 Hz, every
+  100 ms; the first peak within 85% of the best avoids octave errors. Desktop
+  test on synthetic voices: true 130->180 Hz rising read as 133-187 Hz,
+  +5.3 st (truth +5.6); 226->182 Hz falling read as -3.4 st (truth -3.8).
+- Pace: syllable onsets from a 10 ms loudness envelope against a slow one.
+- Memory: 160 frames x 8 bytes per stream plus a 1 KB pitch buffer
+  (about 2.8 KB per stream); silence is not stored, pauses are time gaps.
+- The mic is recorded only in the listening state (not during wake-word
+  idle), so the report covers what was said to the assistant.
+- Tone and pace labels are uncalibrated thresholds (the synthetic test voice
+  reads "bright"); to revisit with real recordings.
+
+**Tool descriptions were shortened.** The first build with the new tool
+crashed with an out-of-memory abort while sending the tool list (the message
+is built from several ~6 KB strings). Shorter descriptions, a 160-frame
+history and a shorter report fixed it. Free RAM in a conversation now dips to
+about 22 KB (was about 30 KB), so keep new tools and descriptions small.
+
+**Persona prompts are archived in [`persona/`](../../../../persona/README.md)**,
+one file per version, never edited in place. v0 is the original "Warm and
+Sweet Friend"; v1 (draft) is a voice research companion that asks one deep
+question at a time and uses the voice report and spectrogram as instruments.
+The prompt lives on xiaozhi.me, so applying it is a manual paste.
