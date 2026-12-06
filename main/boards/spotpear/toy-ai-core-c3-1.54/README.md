@@ -68,6 +68,9 @@ The emoji area is replaced by animations in the lospec
 |:---------:|:--------:|:-----------:|:----:|
 | ![Listening](screenshots/listening.png) | ![Speaking](screenshots/speaking.png) | ![Spectrogram](screenshots/spectrogram.png) | ![Idle](screenshots/idle.png) |
 
+Earlier versions of these screens, from the first blue-bar design on, are in
+the [archive](archive/README.md).
+
 | Device state | Animation |
 |--------------|-----------|
 | Listening    | Your voice from the microphone: three **dotted** waves, one per frequency band, flowing right to left. |
@@ -297,6 +300,12 @@ make -C main/boards/spotpear/toy-ai-core-c3-1.54/tools/screenshots
 
 The sample levels, texts and times for each picture are at the bottom of
 `tools/screenshots/screenshots.cc`.
+
+`make archive` in the same folder re-renders version 1 into `archive/` from
+a frozen copy of its drawing code (`archive_v1.cc`). Later versions in the
+[archive](archive/README.md) are the screenshots committed with each version.
+When the visuals change again, copy the old screenshots into `archive/` as the
+next version before regenerating, and add a section to `archive/README.md`.
 
 ## Keeping the fork up to date
 

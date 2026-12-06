@@ -111,3 +111,18 @@ formants, pitch glides and noise bursts) run through the firmware's own
 **Project README in `.github/README.md`.** GitHub shows it on the repo page
 instead of upstream's root README, and upstream's README.md stays untouched,
 so syncing with upstream doesn't conflict.
+
+## 2026-12-06 · Archive of the visuals
+
+**Every version of the screen is kept in [`archive/`](archive/README.md)**, one
+section per version with its date and commit, newest first.
+- v1 (blue bars, falling drop) predates the screenshot tool, so it is
+  re-rendered by `tools/screenshots/archive_v1.cc`, a frozen copy of v1's
+  drawing code and layout. Re-rendering from the code was chosen over a
+  photo so it matches the other pictures pixel for pixel in size and samples.
+- v2 and v3 are the screenshots committed with them, taken from git history.
+- Screens that did not change in a version point to the older image instead
+  of storing a duplicate.
+
+**The screenshot PNGs are now zlib-compressed** (about 690 KB to 5–8 KB
+each), so keeping a history of images costs almost nothing in the repo.

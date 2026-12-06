@@ -19,6 +19,8 @@ assistant's voice is doing while it answers, and calm water ripples in between.
 
 The screenshots are rendered from the firmware's own drawing code on a computer
 (the spectrogram from synthetic voices); on the device they move at 12–25 fps.
+Every earlier version of the screens is in the
+[archive](../main/boards/spotpear/toy-ai-core-c3-1.54/archive/README.md).
 
 ## What it does
 
@@ -75,6 +77,7 @@ WSL, first-time Wi-Fi setup, tuning the visuals and troubleshooting.
 |------|-----------|
 | [`board README`](../main/boards/spotpear/toy-ai-core-c3-1.54/README.md) | Full setup, build, flash and tuning guide |
 | [`DECISIONS.md`](../main/boards/spotpear/toy-ai-core-c3-1.54/DECISIONS.md) | Why things are the way they are |
+| [`archive/`](../main/boards/spotpear/toy-ai-core-c3-1.54/archive/README.md) | Every earlier version of the screens, with its commit |
 | `voice_analysis.h` | Three-band meter and spectrum analyzer (fixed point) |
 | `wave_renderer.cc` | All drawing (plain LVGL) |
 | `wave_lcd_display.cc` | Ties state, audio and drawing together on the device |

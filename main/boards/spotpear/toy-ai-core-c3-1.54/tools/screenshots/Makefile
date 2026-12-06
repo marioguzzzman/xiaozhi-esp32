@@ -27,7 +27,19 @@ $(OUT)/listening.png: $(BUILD)/screenshots
 	./$(BUILD)/screenshots $(OUT)
 
 $(BUILD)/screenshots: $(C_OBJ) $(BUILD)/screenshots.o $(BUILD)/wave_renderer.o
-	$(CXX) -o $@ $^ -lm
+	$(CXX) -o $@ $^ -lm -lz
+
+# Version 1 for the archive (frozen copy of its drawing code, see archive_v1.cc).
+archive: $(BUILD)/archive_v1
+	mkdir -p $(BOARD)/archive
+	./$(BUILD)/archive_v1 $(BOARD)/archive
+
+$(BUILD)/archive_v1: $(C_OBJ) $(BUILD)/archive_v1.o
+	$(CXX) -o $@ $^ -lm -lz
+
+$(BUILD)/archive_v1.o: archive_v1.cc
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/%.o: $(ROOT)/%.c
 	@mkdir -p $(dir $@)
@@ -44,4 +56,4 @@ $(BUILD)/wave_renderer.o: $(BOARD)/wave_renderer.cc $(BOARD)/wave_renderer.h
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean
+.PHONY: all clean archive

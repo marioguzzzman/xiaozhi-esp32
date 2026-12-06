@@ -6,6 +6,7 @@
 // Build and run: see the Makefile next to this file.
 
 #include <lvgl.h>
+#include <zlib.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -144,27 +145,7 @@ void FillSpectrogram(wave::Spectrogram& spec) {
     feed(Synthesize(2.0f, bot, bot_hiss, rate), speaker, wave::Source::kSpeaker);
 }
 
-// --- Minimal PNG writer (stored deflate blocks, no dependencies) ---
-uint32_t Crc32(const uint8_t* data, size_t len, uint32_t crc = 0) {
-    static uint32_t table[256];
-    static bool init = false;
-    if (!init) {
-        for (uint32_t n = 0; n < 256; n++) {
-            uint32_t c = n;
-            for (int k = 0; k < 8; k++) {
-                c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            }
-            table[n] = c;
-        }
-        init = true;
-    }
-    crc = ~crc;
-    for (size_t i = 0; i < len; i++) {
-        crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
-    }
-    return ~crc;
-}
-
+// --- Minimal PNG writer (zlib) ---
 void Put32(std::vector<uint8_t>& v, uint32_t x) {
     v.push_back(x >> 24);
     v.push_back(x >> 16);
@@ -177,8 +158,7 @@ void Chunk(FILE* f, const char* type, const std::vector<uint8_t>& data) {
     Put32(buf, data.size());
     buf.insert(buf.end(), type, type + 4);
     buf.insert(buf.end(), data.begin(), data.end());
-    uint32_t crc = Crc32(buf.data() + 4, buf.size() - 4);
-    Put32(buf, crc);
+    Put32(buf, crc32(0, buf.data() + 4, buf.size() - 4));
     fwrite(buf.data(), 1, buf.size(), f);
 }
 
@@ -197,25 +177,12 @@ bool WritePng(const std::string& path) {
             raw.push_back((b << 3) | (b >> 2));
         }
     }
-    std::vector<uint8_t> z = {0x78, 0x01};
-    uint32_t a = 1, b = 0;
-    for (uint8_t c : raw) {
-        a = (a + c) % 65521;
-        b = (b + a) % 65521;
+    uLongf zlen = compressBound(raw.size());
+    std::vector<uint8_t> z(zlen);
+    if (compress2(z.data(), &zlen, raw.data(), raw.size(), 9) != Z_OK) {
+        return false;
     }
-    for (size_t pos = 0; pos < raw.size();) {
-        size_t n = raw.size() - pos;
-        if (n > 65535) n = 65535;
-        bool last = pos + n == raw.size();
-        z.push_back(last ? 1 : 0);
-        z.push_back(n & 0xFF);
-        z.push_back(n >> 8);
-        z.push_back(~n & 0xFF);
-        z.push_back((~n >> 8) & 0xFF);
-        z.insert(z.end(), raw.begin() + pos, raw.begin() + pos + n);
-        pos += n;
-    }
-    Put32(z, (b << 16) | a);
+    z.resize(zlen);
 
     FILE* f = fopen(path.c_str(), "wb");
     if (f == nullptr) {
